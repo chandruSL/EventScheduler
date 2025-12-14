@@ -1,3 +1,5 @@
+""" output images and videos are in another folder called "output" please check it"
+
 # Event Scheduler & Resource Allocation System
 
 A web application for scheduling events and managing resource allocations with conflict detection.
