@@ -1,4 +1,4 @@
-""" output images and videos are in another folder called "output" please check it"
+# output images and videos are in another folder called "output" please check it"
 
 # Event Scheduler & Resource Allocation System
 
@@ -45,8 +45,20 @@ The server will start on `http://localhost:5000`
 - **Database**: SQLite
 - **Icons**: Font Awesome
 
-![landing page](ouput_img1-1.png)
-![resource page](output_img2-1.png)
-![conflict page](output_img3-1.png)
-![alt text](output_img4-1.png)
-<video controls src="output/ScreenRec_2025-12-14 07-14-36.mp4" title="Event scheduler demo video"></video>
+## Screenshots
+
+### Dashboard
+![Dashboard](output/output_img1-1.png)
+
+### Event Scheduling
+![Event Scheduling](output/output_img2-1.png)
+
+### Resource Allocation
+![Resource Allocation](output/output_img3-1.png)
+
+### Utilization Report
+![Report](output/output_img4-1.png)
+
+## Demo Video
+[Click here to watch the demo video](
+https://drive.google.com/file/d/1vhVS5BP-piSG_XbnlAe4Wk2VhtQTE5Iz/view?usp=drive_link)
