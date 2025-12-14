@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Event Scheduler - Add/Edit Event</title>
+    <link rel="stylesheet" href="css/style.css">
+    <link rel="stylesheet" href="css/forms.css">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+</head>
+<body>
+    <header>
+        <nav>
+            <a href="index.html" class="logo">Scheduler</a>
+            <ul class="nav-links">
+                <li><a href="index.html"><i class="fas fa-calendar-alt btn-icon"></i> Events</a></li>
+                <li><a href="view_resources.html"><i class="fas fa-boxes btn-icon"></i> Resources</a></li>
+                <li><a href="conflict_detection.html"><i class="fas fa-exclamation-triangle btn-icon"></i> Conflicts</a></li>
+                <li><a href="utilisation_report.html"><i class="fas fa-chart-bar btn-icon"></i> Report</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <h1 id="page-title">Add New Event</h1>
+
+        <div id="message-container">
+            <!-- Messages (errors/success) will be displayed here -->
+        </div>
+
+        <div class="container">
+            <form id="event-form">
+                <input type="hidden" id="event-id" value="">
+
+                <div class="form-section">
+                    <h3><i class="fas fa-info-circle"></i> Event Information</h3>
+                    <div class="form-group">
+                        <label for="title">
+                            <i class="fas fa-heading"></i>
+                            Event Title <span class="required">*</span>
+                        </label>
+                        <input type="text" id="title" placeholder="Enter event title" required>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="description">
+                            <i class="fas fa-align-left"></i>
+                            Description
+                        </label>
+                        <textarea id="description" placeholder="Enter event description (optional)"></textarea>
+                    </div>
+                </div>
+
+                <div class="form-section">
+                    <h3><i class="fas fa-clock"></i> Schedule</h3>
+                    <div class="form-group">
+                        <label for="start_time">
+                            <i class="fas fa-play-circle"></i>
+                            Start Time <span class="required">*</span>
+                        </label>
+                        <input type="datetime-local" id="start_time" required>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="end_time">
+                            <i class="fas fa-stop-circle"></i>
+                            End Time <span class="required">*</span>
+                        </label>
+                        <input type="datetime-local" id="end_time" required>
+                    </div>
+                </div>
+
+                <div class="form-actions">
+                    <a href="index.html" class="btn" style="background-color: #9ca3af; color: white;">Cancel</a>
+                    <button type="submit" class="btn btn-primary">Save Event</button>
+                </div>
+            </form>
+        </div>
+    </main>
+
+    <script type="module">
+        import { getEventById, saveEvent, getEventAllocations, getResourceById, getAllResources } from './js/data_store.js';
+        import { checkResourceConflict, formatDateTime } from './js/utils.js';
+
+        let form, titleInput, descriptionInput, startInput, endInput, eventIdInput, pageTitle, messageContainer;
+        const params = new URLSearchParams(window.location.search);
+        const eventId = params.get('id');
+
+        /**
+         * Displays a message (success or error) at the top of the form.
+         * @param {string} text - The message content.
+         * @param {boolean} isError - True for error, false for success.
+         */
+        function displayMessage(text, isError) {
+            messageContainer.innerHTML = `<div class="message ${isError ? 'message-error' : 'message-success'}">${text}</div>`;
+            setTimeout(() => {
+                messageContainer.innerHTML = '';
+            }, 5000);
+        }
+
+        /**
+         * Initializes the page by getting DOM elements and setting up event listeners.
+         */
+        function initializePage() {
+            form = document.getElementById('event-form');
+            titleInput = document.getElementById('title');
+            descriptionInput = document.getElementById('description');
+            startInput = document.getElementById('start_time');
+            endInput = document.getElementById('end_time');
+            eventIdInput = document.getElementById('event-id');
+            pageTitle = document.getElementById('page-title');
+            messageContainer = document.getElementById('message-container');
+
+            if (!form || !titleInput || !descriptionInput || !startInput || !endInput || !eventIdInput || !pageTitle || !messageContainer) {
+                console.error('Required DOM elements not found');
+                return;
+            }
+
+            loadEventData();
+            loadResourcesList();
+            setupFormListener();
+        }
+
+        /**
+         * Loads existing event data if an ID is present in the URL.
+         */
+        async function loadEventData() {
+            if (eventId) {
+                try {
+                    const event = await getEventById(eventId);
+                    if (event) {
+                        pageTitle.textContent = `Edit Event: ${event.title}`;
+                        eventIdInput.value = event.event_id;
+                        titleInput.value = event.title;
+                        descriptionInput.value = event.description || '';
+                        // Note: datetime-local needs YYYY-MM-DDTHH:MM format, which the store saves.
+                        startInput.value = event.start_time;
+                        endInput.value = event.end_time;
+                        // If editing, pre-select requested resources if present
+                        if (event.event_id) {
+                            // allocations will be loaded by loadResourcesList()
+                        }
+                    } else {
+                        displayMessage('Event not found.', true);
+                        // Clear the ID to force creation of a new event
+                        eventIdInput.value = '';
+                    }
+                } catch (error) {
+                    displayMessage('Error loading event data.', true);
+                    console.error(error);
+                }
+            } else {
+                // Set default times to make input easier
+                const now = new Date();
+                const nowIso = new Date(now.getTime() - (now.getTimezoneOffset() * 60000)).toISOString().slice(0, 16);
+                startInput.value = nowIso;
+                now.setHours(now.getHours() + 1);
+                const futureIso = new Date(now.getTime() - (now.getTimezoneOffset() * 60000)).toISOString().slice(0, 16);
+                endInput.value = futureIso;
+            }
+        }
+
+        /**
+         * Load available resources and render checkboxes for requesting during event creation.
+         */
+        async function loadResourcesList() {
+            try {
+                const containerId = 'requested-resources-container';
+                // Create the container if not present
+                let section = document.getElementById(containerId);
+                if (!section) {
+                    const form = document.getElementById('event-form');
+                    const div = document.createElement('div');
+                    div.className = 'form-section';
+                    div.id = containerId;
+                    div.innerHTML = `
+                        <h3><i class="fas fa-boxes"></i> Requested Resources <span class="required" id="resource-required-indicator">*</span></h3>
+                        <p style="margin-bottom: 10px; color: var(--gray-600); font-size: 0.9rem;" id="resource-help-text">
+                            <i class="fas fa-info-circle"></i> 
+                            You must select at least one resource for new events.
+                        </p>
+                        <div id="resources-list" class="form-group">Loading resources...</div>
+                    `;
+                    // Insert before the form actions
+                    const actions = form.querySelector('.form-actions');
+                    form.insertBefore(div, actions);
+                }
+
+                const resources = await getAllResources();
+                const listEl = document.getElementById('resources-list');
+                
+                // Update help text and required indicator based on edit vs new
+                const requiredIndicator = document.getElementById('resource-required-indicator');
+                const helpText = document.getElementById('resource-help-text');
+                if (eventId) {
+                    // Editing existing event: resources are optional
+                    if (requiredIndicator) requiredIndicator.style.display = 'none';
+                    if (helpText) helpText.innerHTML = '<i class="fas fa-info-circle"></i> Select resources to allocate to this event (optional).';
+                } else {
+                    // Creating new event: resources are mandatory
+                    if (requiredIndicator) requiredIndicator.style.display = 'inline';
+                    if (helpText) helpText.innerHTML = '<i class="fas fa-info-circle"></i> You must select at least one resource for new events.';
+                }
+                
+                if (!resources || resources.length === 0) {
+                    listEl.innerHTML = '<p style="color: #6b7280;">No resources available. Add resources first.</p>';
+                    return;
+                }
+
+                // Render checkboxes (hide resources that are allocated to other upcoming events)
+                listEl.innerHTML = '';
+
+                // Pre-fetch allocations for this event (so resources already allocated to this event remain visible)
+                let allocatedIds = [];
+                if (eventId) {
+                    try {
+                        const allocs = await getEventAllocations(eventId);
+                        allocatedIds = allocs.map(a => a.resource_id);
+                    } catch (e) {
+                        console.error('Error fetching allocations for event while rendering resources', e);
+                    }
+                }
+
+                resources.forEach(r => {
+                    // Skip resources that are allocated to other upcoming events
+                    if (r.is_allocated && !allocatedIds.includes(r.resource_id)) {
+                        return; // hide this resource from selection
+                    }
+
+                    const id = `req-res-${r.resource_id}`;
+                    const item = document.createElement('div');
+                    item.className = 'form-control resource-request-item';
+                    item.innerHTML = `
+                        <label for="${id}" style="display:flex; align-items:center; gap:8px;">
+                            <input type="checkbox" id="${id}" name="requested_resource" value="${r.resource_id}">
+                            <span style="margin-left:6px"><strong>${r.resource_name}</strong> <small style="color:#6b7280">(${r.resource_type})</small></span>
+                        </label>
+                    `;
+                    listEl.appendChild(item);
+                });
+
+                // If editing an existing event, pre-select any already allocated/requested resources
+                if (eventId) {
+                    try {
+                        const allocs = await getEventAllocations(eventId);
+                        const allocatedIds2 = allocs.map(a => a.resource_id);
+                        allocatedIds2.forEach(rid => {
+                            const cb = document.querySelector(`input[name="requested_resource"][value="${rid}"]`);
+                            if (cb) cb.checked = true;
+                        });
+                    } catch (e) {
+                        console.error('Error pre-selecting requested resources for event', e);
+                    }
+                }
+            } catch (e) {
+                console.error('Error loading resources for request list', e);
+            }
+        }
+
+        /**
+         * Sets up the form submit listener.
+         */
+        function setupFormListener() {
+            /**
+             * Handles form submission, including conflict validation if resources are allocated.
+             */
+            form.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            messageContainer.innerHTML = ''; // Clear previous messages
+
+            const selectedResources = Array.from(document.querySelectorAll('input[name="requested_resource"]:checked')).map(cb => cb.value);
+            const isNewEvent = !eventIdInput.value;
+
+            // 0. Resource Validation: For new events, at least one resource is mandatory
+            if (isNewEvent && selectedResources.length === 0) {
+                displayMessage('Error: You must select at least one resource for new events.', true);
+                return;
+            }
+
+            const eventData = {
+                event_id: eventIdInput.value || undefined,
+                title: titleInput.value.trim(),
+                description: descriptionInput.value.trim(),
+                start_time: startInput.value,
+                end_time: endInput.value
+            };
+
+            if (selectedResources.length) {
+                eventData.requested_resources = selectedResources;
+            }
+
+            const start = new Date(eventData.start_time).getTime();
+            const end = new Date(eventData.end_time).getTime();
+
+            // 1. Basic Validation: Check time order
+            if (end <= start) {
+                displayMessage('Error: End time must be after the start time.', true);
+                return;
+            }
+
+            // 2. Conflict Check (only required if editing/new event with existing allocations)
+            let hasConflict = false;
+            let conflictDetails = [];
+
+            if (eventData.event_id) {
+                try {
+                    // If editing, check if new time conflicts with existing resource allocations
+                    const allocations = await getEventAllocations(eventData.event_id);
+                    for (const alloc of allocations) {
+                        const conflictResult = await checkResourceConflict(
+                            eventData.event_id,
+                            alloc.resource_id,
+                            eventData.start_time,
+                            eventData.end_time
+                        );
+
+                        if (conflictResult.isConflict) {
+                            hasConflict = true;
+                            // Fetch resource name
+                            const conflictingResource = await getResourceById(alloc.resource_id);
+                            if(conflictingResource) {
+                                 conflictDetails.push(`Resource ${conflictingResource.resource_name} is already booked by event: "${conflictResult.conflictingEvent.title}".`);
+                            }
+                        }
+                    }
+                } catch (error) {
+                    console.error('Error checking conflicts:', error);
+                }
+            }
+
+            if (hasConflict) {
+                displayMessage(`⚠️ Conflict Detected! Cannot save event. ${conflictDetails.join(' ')} Please adjust the event time or remove conflicting resources from allocations.`, true);
+                return;
+            }
+
+
+            // 3. Save the event
+            try {
+                const savedEvent = await saveEvent(eventData);
+                const action = eventId ? 'updated' : 'created';
+
+                // If backend returned allocation results, inspect them
+                const alloc = savedEvent.allocations || null;
+
+                if (alloc && (alloc.conflicts.length || alloc.unavailable.length)) {
+                    // Show detailed warning and do not auto-redirect; point user to conflicts
+                    let warnings = [];
+                    if (alloc.unavailable.length) {
+                        warnings.push(`Unavailable resources: ${alloc.unavailable.map(u => u.resource_id).join(', ')}`);
+                    }
+                    if (alloc.conflicts.length) {
+                        const conflictMsgs = alloc.conflicts.map(c => `${c.resource_id} (conflicts with \"${c.conflicting_event.title}\")`);
+                        warnings.push(`Conflicts: ${conflictMsgs.join('; ')}`);
+                    }
+
+                    displayMessage(`Event "${savedEvent.title}" ${action}, but allocation issues found: ${warnings.join(' | ')}. Check the Conflicts tab.`, true);
+                } else {
+                    displayMessage(`Event "${savedEvent.title}" successfully ${action}.`, false);
+
+                    // If new event, redirect to allocation page immediately
+                    if (!eventId) {
+                        // Give a moment for the success message to show before redirect
+                        setTimeout(() => {
+                            window.location.href = `allocate_resources.html?id=${savedEvent.event_id}`;
+                        }, 1000);
+                    }
+                }
+            } catch (error) {
+                displayMessage('An unexpected error occurred while saving the event.', true);
+                console.error(error);
+            }
+            });
+        }
+
+        // Wait for DOM to be ready
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', initializePage);
+        } else {
+            initializePage();
+        }
+    </script>
+</body>
+</html>

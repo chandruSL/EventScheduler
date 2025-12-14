@@ -1,0 +1,391 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Event Scheduler - Allocate Resources</title>
+    <link rel="stylesheet" href="css/style.css">
+    <link rel="stylesheet" href="css/forms.css">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+</head>
+<body>
+    <header>
+        <nav>
+            <a href="index.html" class="logo">Scheduler</a>
+            <ul class="nav-links">
+                <li><a href="index.html"><i class="fas fa-calendar-alt btn-icon"></i> Events</a></li>
+                <li><a href="view_resources.html"><i class="fas fa-boxes btn-icon"></i> Resources</a></li>
+                <li><a href="conflict_detection.html"><i class="fas fa-exclamation-triangle btn-icon"></i> Conflicts</a></li>
+                <li><a href="utilisation_report.html"><i class="fas fa-chart-bar btn-icon"></i> Report</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <h1 id="page-title">Allocate Resources for Event</h1>
+
+        <div id="event-details" class="container" style="margin-bottom: 25px; background: linear-gradient(135deg, rgba(37, 99, 235, 0.1) 0%, rgba(37, 99, 235, 0.05) 100%); border: 2px solid var(--primary-color);">
+            <div style="display: flex; align-items: center; gap: 15px; margin-bottom: 15px;">
+                <div style="width: 50px; height: 50px; background: var(--primary-color); border-radius: 12px; display: flex; align-items: center; justify-content: center;">
+                    <i class="fas fa-calendar-alt" style="color: white; font-size: 1.5rem;"></i>
+                </div>
+                <div style="flex: 1;">
+                    <h3 style="color: var(--primary-color); margin: 0 0 5px 0; font-size: 1.5rem;">
+                        <span id="event-name"></span>
+                    </h3>
+                    <p style="margin: 0; color: var(--gray-600);">
+                        <i class="fas fa-clock" style="margin-right: 8px;"></i>
+                        <span id="event-time"></span>
+                    </p>
+                </div>
+            </div>
+        </div>
+
+        <div id="message-container">
+            <!-- Messages (errors/success) will be displayed here -->
+        </div>
+
+        <div class="container">
+            <h2>Available Resources</h2>
+            <p style="margin-bottom: 15px; color: var(--gray-600); font-size: 0.9rem;">
+                <i class="fas fa-info-circle"></i> 
+                Select resources to allocate to this event. Resources with conflicts are marked in red and cannot be selected.
+            </p>
+            <form id="allocation-form">
+                <input type="hidden" id="event-id-hidden" value="">
+
+                <div class="resource-list-container">
+                    <div id="resource-checkboxes">
+                        <p style="text-align: center; padding: 20px; color: #6b7280;">Loading resources...</p>
+                    </div>
+                </div>
+
+                <div id="conflict-alerts" style="margin-top: 15px;">
+                    <!-- Conflict messages will be rendered here -->
+                </div>
+
+                <div class="form-actions">
+                    <a href="index.html" class="btn" style="background-color: #9ca3af; color: white;">Back to Events</a>
+                    <button type="submit" class="btn btn-primary" id="save-btn">Save Allocations</button>
+                </div>
+            </form>
+        </div>
+    </main>
+
+    <script type="module">
+        import { getEventById, getAllResources, getEventAllocations, getResourceById, setEventAllocations } from './js/data_store.js';
+        import { formatDateTime, checkResourceConflict } from './js/utils.js';
+
+        let form, resourceCheckboxes, conflictAlerts, messageContainer, eventIdHidden;
+        const params = new URLSearchParams(window.location.search);
+        const eventId = params.get('id');
+        let currentEvent = null;
+
+        /**
+         * Displays a message (success or error).
+         */
+        function displayMessage(text, isError) {
+            messageContainer.innerHTML = `<div class="message ${isError ? 'message-error' : 'message-success'}">${text}</div>`;
+            setTimeout(() => {
+                messageContainer.innerHTML = '';
+            }, 5000);
+        }
+
+        /**
+         * Initializes the page by getting DOM elements.
+         */
+        function initializePage() {
+            form = document.getElementById('allocation-form');
+            resourceCheckboxes = document.getElementById('resource-checkboxes');
+            conflictAlerts = document.getElementById('conflict-alerts');
+            messageContainer = document.getElementById('message-container');
+            eventIdHidden = document.getElementById('event-id-hidden');
+
+            if (!form || !resourceCheckboxes || !conflictAlerts || !messageContainer || !eventIdHidden) {
+                console.error('Required DOM elements not found');
+                return;
+            }
+
+            loadPageData();
+            setupFormListener();
+        }
+
+        /**
+         * Loads event details and initial allocations.
+         */
+        async function loadPageData() {
+            if (!eventId) {
+                document.getElementById('page-title').textContent = 'Error: No Event Specified';
+                displayMessage('No event ID provided in the URL.', true);
+                return;
+            }
+
+            try {
+                currentEvent = await getEventById(eventId);
+                if (!currentEvent) {
+                    document.getElementById('page-title').textContent = 'Error: Event Not Found';
+                    displayMessage(`Event with ID ${eventId} not found.`, true);
+                    return;
+                }
+
+                // Update header details
+                document.getElementById('page-title').textContent = `Allocate Resources for: ${currentEvent.title}`;
+                document.getElementById('event-name').textContent = currentEvent.title;
+                document.getElementById('event-time').textContent = `${formatDateTime(currentEvent.start_time)} to ${formatDateTime(currentEvent.end_time)}`;
+                eventIdHidden.value = eventId;
+
+            } catch (error) {
+                // Only the event load failed — show clear message and stop. Do not confuse resource load errors with event load.
+                displayMessage('Error loading event data.', true);
+                console.error('Error loading event:', error);
+                return;
+            }
+
+            // Load resources separately; handle errors locally so event header still shows.
+            try {
+                await renderResourceCheckboxes();
+            } catch (err) {
+                displayMessage('Error loading resources for this event. See console for details.', true);
+                console.error('Error loading resources:', err);
+            }
+        }
+
+        /**
+         * Sets up the form submit listener.
+         */
+        function setupFormListener() {
+
+        /**
+         * Renders all available resources with checkboxes, checking those already allocated.
+         * Also checks for conflicts and marks them visually.
+         */
+        async function renderResourceCheckboxes() {
+            try {
+                const allResources = await getAllResources();
+                const eventAllocations = await getEventAllocations(eventId);
+                const allocatedIds = eventAllocations.map(a => a.resource_id);
+
+            if (allResources.length === 0) {
+                resourceCheckboxes.innerHTML = '<p style="text-align: center; padding: 20px; color: #6b7280;">No resources available. Please add some resources first.</p>';
+                return;
+            }
+
+            resourceCheckboxes.innerHTML = '<div style="text-align: center; padding: 20px;"><i class="fas fa-spinner fa-spin"></i> Loading resources and checking conflicts...</div>';
+
+            // Check conflicts for all resources first (make each check resilient so one failure doesn't break the whole UI)
+            const resourceConflictMap = {};
+            for (const resource of allResources) {
+                let conflictResult = { isConflict: false, conflictingEvent: null };
+                try {
+                    conflictResult = await checkResourceConflict(
+                        eventId,
+                        resource.resource_id,
+                        currentEvent.start_time,
+                        currentEvent.end_time
+                    );
+                } catch (e) {
+                    console.error('Error checking conflict for resource', resource.resource_id, e);
+                    // leave conflictResult as non-conflict so resource remains selectable; explicit checks will catch real conflicts later
+                }
+                resourceConflictMap[resource.resource_id] = conflictResult;
+            }
+
+            resourceCheckboxes.innerHTML = '';
+
+            allResources.forEach(resource => {
+                // If resource is already allocated to another upcoming event, hide it here (freeze for new allocations).
+                if (resource.is_allocated && !allocatedIds.includes(resource.resource_id)) {
+                    return; // skip showing this resource
+                }
+
+                const isChecked = allocatedIds.includes(resource.resource_id);
+                const conflictInfo = resourceConflictMap[resource.resource_id];
+                const hasConflict = conflictInfo && conflictInfo.isConflict;
+                const isDisabled = hasConflict && !isChecked; // Disable if conflict and not already allocated
+
+                const item = document.createElement('div');
+                item.className = `allocation-item ${hasConflict ? 'conflict-item' : ''}`;
+                
+                let conflictBadge = '';
+                if (hasConflict && !isChecked) {
+                    conflictBadge = `<span class="badge badge-danger" style="margin-left: 10px;">
+                        <i class="fas fa-exclamation-triangle"></i> Conflict
+                    </span>`;
+                } else if (isChecked) {
+                    conflictBadge = `<span class="badge badge-success" style="margin-left: 10px;">
+                        <i class="fas fa-check"></i> Allocated
+                    </span>`;
+                }
+
+                item.innerHTML = `
+                    <label for="resource-${resource.resource_id}" style="display: flex; align-items: center; width: 100%; ${isDisabled ? 'opacity: 0.6; cursor: not-allowed;' : ''}">
+                        <input type="checkbox" 
+                               id="resource-${resource.resource_id}" 
+                               name="resource" 
+                               value="${resource.resource_id}" 
+                               ${isChecked ? 'checked' : ''}
+                               ${isDisabled ? 'disabled' : ''}
+                               data-resource-id="${resource.resource_id}">
+                        <div style="flex: 1; margin-left: 10px;">
+                            <strong>${resource.resource_name}</strong>
+                            <span style="font-size: 0.8em; color: #6b7280;">(${resource.resource_type})</span>
+                            ${hasConflict && !isChecked ? `
+                                <div style="font-size: 0.75em; color: var(--conflict-color); margin-top: 4px;">
+                                    <i class="fas fa-info-circle"></i> 
+                                    Conflicted with: "${conflictInfo.conflictingEvent.title}"
+                                </div>
+                            ` : ''}
+                        </div>
+                        ${conflictBadge}
+                    </label>
+                `;
+                resourceCheckboxes.appendChild(item);
+            });
+
+                // Re-run conflict check after rendering
+                await checkAllConflicts();
+
+                // Attach listeners to check boxes for real-time conflict check
+                document.querySelectorAll('input[name="resource"]:not([disabled])').forEach(checkbox => {
+                    checkbox.addEventListener('change', checkAllConflicts);
+                });
+            } catch (error) {
+                resourceCheckboxes.innerHTML = '<p style="text-align: center; padding: 20px; color: var(--conflict-color);">Error loading resources. Please try again.</p>';
+                console.error(error);
+            }
+        }
+
+        /**
+         * Checks for conflicts among all currently selected resources and updates the UI.
+         */
+        async function checkAllConflicts() {
+            conflictAlerts.innerHTML = '';
+            let hasConflict = false;
+            const conflictMessages = [];
+
+            const selectedCheckboxes = document.querySelectorAll('input[name="resource"]:checked');
+            const selectedResourceIds = Array.from(selectedCheckboxes).map(cb => cb.value);
+
+            for (const resourceId of selectedResourceIds) {
+                try {
+                    const conflictResult = await checkResourceConflict(
+                        eventId,
+                        resourceId,
+                        currentEvent.start_time,
+                        currentEvent.end_time
+                    );
+
+                    if (conflictResult.isConflict) {
+                        hasConflict = true;
+                        const resource = await getResourceById(resourceId);
+                        if (resource) {
+                            conflictMessages.push(`<strong>${resource.resource_name}</strong> is double-booked by event: "${conflictResult.conflictingEvent.title}" (${formatDateTime(conflictResult.conflictingEvent.start_time)} - ${formatDateTime(conflictResult.conflictingEvent.end_time)})`);
+                        } else {
+                            conflictMessages.push(`Unknown resource ID ${resourceId} has a conflict.`);
+                        }
+                    }
+                } catch (error) {
+                    console.error('Error checking conflict:', error);
+                }
+            }
+
+            const saveBtn = document.getElementById('save-btn');
+            if (hasConflict) {
+                saveBtn.disabled = true;
+                saveBtn.classList.remove('btn-primary');
+                saveBtn.classList.add('btn-danger');
+                saveBtn.innerHTML = '<i class="fas fa-ban"></i> Cannot Save - Conflicts Detected';
+
+                // Show prominent conflict warning
+                const mainAlert = document.createElement('div');
+                mainAlert.className = 'message message-error';
+                mainAlert.style.marginBottom = '15px';
+                mainAlert.innerHTML = `
+                    <i class="fas fa-exclamation-triangle"></i>
+                    <strong>⚠️ Resource Conflicts Detected!</strong> You cannot save allocations with conflicts. Please uncheck the conflicting resources below.
+                `;
+                conflictAlerts.appendChild(mainAlert);
+
+                conflictMessages.forEach(msg => {
+                    const alert = document.createElement('div');
+                    alert.className = 'conflict-resource-item';
+                    alert.innerHTML = `<i class="fas fa-exclamation-circle" style="margin-right: 5px;"></i> ${msg}`;
+                    conflictAlerts.appendChild(alert);
+                });
+
+            } else {
+                saveBtn.disabled = false;
+                saveBtn.classList.remove('btn-danger');
+                saveBtn.classList.add('btn-primary');
+                saveBtn.innerHTML = '<i class="fas fa-save"></i> Save Allocations';
+                conflictAlerts.innerHTML = '<div class="message message-success" style="margin-bottom: 15px;"><i class="fas fa-check-circle"></i> <strong>All resources are available!</strong> No conflicts detected.</div>';
+            }
+        }
+
+        /**
+         * Handles form submission to save allocations.
+         */
+        form.addEventListener('submit', async (e) => {
+            e.preventDefault();
+
+            // Re-run final conflict check
+            await checkAllConflicts();
+            const saveBtn = document.getElementById('save-btn');
+            
+            // Double-check for conflicts before saving
+            const selectedCheckboxes = document.querySelectorAll('input[name="resource"]:checked:not([disabled])');
+            const selectedResourceIds = Array.from(selectedCheckboxes).map(cb => cb.value);
+            
+            // Final conflict validation
+            let finalHasConflict = false;
+            const finalConflictMessages = [];
+            
+            for (const resourceId of selectedResourceIds) {
+                try {
+                    const conflictResult = await checkResourceConflict(
+                        eventId,
+                        resourceId,
+                        currentEvent.start_time,
+                        currentEvent.end_time
+                    );
+                    
+                    if (conflictResult.isConflict) {
+                        finalHasConflict = true;
+                        const resource = await getResourceById(resourceId);
+                        if (resource) {
+                            finalConflictMessages.push(`${resource.resource_name} conflicts with "${conflictResult.conflictingEvent.title}"`);
+                        }
+                    }
+                } catch (error) {
+                    console.error('Error in final conflict check:', error);
+                }
+            }
+            
+            if (finalHasConflict || saveBtn.disabled) {
+                displayMessage(`Cannot save due to resource conflicts: ${finalConflictMessages.join(', ')}. Please uncheck conflicting resources.`, true);
+                return;
+            }
+
+            try {
+                await setEventAllocations(eventId, selectedResourceIds);
+                displayMessage('Resources successfully allocated to the event.', false);
+                // Redirect back to main page
+                setTimeout(() => {
+                    window.location.href = 'index.html';
+                }, 1000);
+            } catch (error) {
+                displayMessage('An error occurred during saving allocations.', true);
+                console.error(error);
+            }
+            });
+        }
+
+        // Wait for DOM to be ready
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', initializePage);
+        } else {
+            initializePage();
+        }
+    </script>
+</body>
+</html>

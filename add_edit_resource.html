@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Event Scheduler - Add/Edit Resource</title>
+    <link rel="stylesheet" href="css/style.css">
+    <link rel="stylesheet" href="css/forms.css">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+</head>
+<body>
+    <header>
+        <nav>
+            <a href="index.html" class="logo">Scheduler</a>
+            <ul class="nav-links">
+                <li><a href="index.html"><i class="fas fa-calendar-alt btn-icon"></i> Events</a></li>
+                <li><a href="view_resources.html"><i class="fas fa-boxes btn-icon"></i> Resources</a></li>
+                <li><a href="conflict_detection.html"><i class="fas fa-exclamation-triangle btn-icon"></i> Conflicts</a></li>
+                <li><a href="utilisation_report.html"><i class="fas fa-chart-bar btn-icon"></i> Report</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <h1 id="page-title">Add New Resource</h1>
+
+        <div id="message-container">
+            <!-- Messages (errors/success) will be displayed here -->
+        </div>
+
+        <div class="container">
+            <form id="resource-form">
+                <input type="hidden" id="resource-id" value="">
+
+                <div class="form-section">
+                    <h3><i class="fas fa-info-circle"></i> Resource Details</h3>
+                    <div class="form-group">
+                        <label for="resource-name">
+                            <i class="fas fa-tag"></i>
+                            Resource Name <span class="required">*</span>
+                        </label>
+                        <input type="text" id="resource-name" placeholder="e.g., Conference Room A, John Doe, Projector #1" required>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="resource-type">
+                            <i class="fas fa-list"></i>
+                            Resource Type <span class="required">*</span>
+                        </label>
+                        <select id="resource-type" required>
+                            <option value="" disabled selected>Select a resource type</option>
+                            <option value="Room">🏢 Room</option>
+                            <option value="Instructor">👤 Instructor</option>
+                            <option value="Equipment">🔧 Equipment</option>
+                            <option value="Vehicle">🚗 Vehicle</option>
+                            <option value="Other">📦 Other</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="form-actions">
+                    <a href="view_resources.html" class="btn" style="background-color: #9ca3af; color: white;">Cancel</a>
+                    <button type="submit" class="btn btn-primary">Save Resource</button>
+                </div>
+            </form>
+        </div>
+    </main>
+
+    <script type="module">
+        import { getResourceById, saveResource } from './js/data_store.js';
+
+        let form, nameInput, typeInput, resourceIdInput, pageTitle, messageContainer;
+        const params = new URLSearchParams(window.location.search);
+        const resourceId = params.get('id');
+
+        /**
+         * Displays a message (success or error) at the top of the form.
+         * @param {string} text - The message content.
+         * @param {boolean} isError - True for error, false for success.
+         */
+        function displayMessage(text, isError) {
+            messageContainer.innerHTML = `<div class="message ${isError ? 'message-error' : 'message-success'}">${text}</div>`;
+            setTimeout(() => {
+                messageContainer.innerHTML = '';
+            }, 5000);
+        }
+
+        /**
+         * Initializes the page by getting DOM elements and setting up event listeners.
+         */
+        function initializePage() {
+            form = document.getElementById('resource-form');
+            nameInput = document.getElementById('resource-name');
+            typeInput = document.getElementById('resource-type');
+            resourceIdInput = document.getElementById('resource-id');
+            pageTitle = document.getElementById('page-title');
+            messageContainer = document.getElementById('message-container');
+
+            if (!form || !nameInput || !typeInput || !resourceIdInput || !pageTitle || !messageContainer) {
+                console.error('Required DOM elements not found');
+                return;
+            }
+
+            loadResourceData();
+            setupFormListener();
+        }
+
+        /**
+         * Loads existing resource data if an ID is present in the URL.
+         */
+        async function loadResourceData() {
+            if (resourceId) {
+                try {
+                    const resource = await getResourceById(resourceId);
+                    if (resource) {
+                        pageTitle.textContent = `Edit Resource: ${resource.resource_name}`;
+                        resourceIdInput.value = resource.resource_id;
+                        nameInput.value = resource.resource_name;
+                        typeInput.value = resource.resource_type;
+                    } else {
+                        displayMessage('Resource not found.', true);
+                        resourceIdInput.value = '';
+                    }
+                } catch (error) {
+                    displayMessage('Error loading resource data.', true);
+                    console.error(error);
+                }
+            }
+        }
+
+        /**
+         * Sets up the form submit listener.
+         */
+        function setupFormListener() {
+            /**
+             * Handles form submission.
+             */
+            form.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            messageContainer.innerHTML = '';
+
+            const resourceData = {
+                resource_id: resourceIdInput.value || undefined,
+                resource_name: nameInput.value.trim(),
+                resource_type: typeInput.value
+            };
+
+            if (resourceData.resource_name === "" || resourceData.resource_type === "") {
+                displayMessage('Please fill out all required fields.', true);
+                return;
+            }
+
+            try {
+                const savedResource = await saveResource(resourceData);
+                const action = resourceId ? 'updated' : 'created';
+
+                displayMessage(`Resource "${savedResource.resource_name}" successfully ${action}.`, false);
+
+                // If updating, refresh form data
+                if (resourceId) {
+                    pageTitle.textContent = `Edit Resource: ${savedResource.resource_name}`;
+                } else {
+                    // Reset form for new resource entry
+                    form.reset();
+                }
+
+            } catch (error) {
+                displayMessage('An unexpected error occurred while saving the resource.', true);
+                console.error(error);
+            }
+            });
+        }
+
+        // Wait for DOM to be ready
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', initializePage);
+        } else {
+            initializePage();
+        }
+    </script>
+</body>
+</html>

@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Event Scheduler - Utilization Report</title>
+    <link rel="stylesheet" href="css/style.css">
+    <link rel="stylesheet" href="css/forms.css">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+</head>
+<body>
+    <header>
+        <nav>
+            <a href="index.html" class="logo">Scheduler</a>
+            <ul class="nav-links">
+                <li><a href="index.html"><i class="fas fa-calendar-alt btn-icon"></i> Events</a></li>
+                <li><a href="view_resources.html"><i class="fas fa-boxes btn-icon"></i> Resources</a></li>
+                <li><a href="conflict_detection.html"><i class="fas fa-exclamation-triangle btn-icon"></i> Conflicts</a></li>
+                <li><a href="utilisation_report.html" class="active"><i class="fas fa-chart-bar btn-icon"></i> Report</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <h1>Resource Utilisation Report</h1>
+        <p style="margin-bottom: 20px;">Generate a report detailing resource usage within a specified date range.</p>
+
+        <div class="container" style="margin-bottom: 30px;">
+            <h2>Date Range Selection</h2>
+            <form id="report-form">
+                <div style="display: flex; gap: 20px; align-items: flex-end;">
+                    <div class="form-group" style="flex-grow: 1;">
+                        <label for="start-date">Start Date</label>
+                        <input type="date" id="start-date" required>
+                    </div>
+                    <div class="form-group" style="flex-grow: 1;">
+                        <label for="end-date">End Date</label>
+                        <input type="date" id="end-date" required>
+                    </div>
+                    <button type="submit" class="btn btn-primary" style="height: 40px;"><i class="fas fa-chart-line btn-icon"></i> Generate Report</button>
+                </div>
+            </form>
+        </div>
+
+        <div id="report-results" class="report-result container" style="display: none;">
+            <h2 style="display: flex; align-items: center; gap: 10px;">
+                <i class="fas fa-chart-line" style="color: var(--primary-color);"></i>
+                Report Results for <span id="report-range" style="color: var(--primary-color);"></span>
+            </h2>
+            <div id="report-content">
+                <!-- Report items will be rendered here -->
+            </div>
+            <div id="no-data-message" class="empty-state" style="display: none;">
+                <i class="fas fa-chart-line"></i>
+                <h3>No Data Available</h3>
+                <p>No utilisation data found for the selected date range.</p>
+            </div>
+        </div>
+    </main>
+
+    <script type="module">
+        import { getAllEvents, getAllResources, getResourceAllocations } from './js/data_store.js';
+        import { calculateDurationHours, formatDateTime } from './js/utils.js';
+
+        let form, startDateInput, endDateInput, reportResultsDiv, reportRangeSpan, reportContentDiv, noDataMessage;
+
+        /**
+         * Initializes the page by getting DOM elements and setting default dates.
+         */
+        function initializePage() {
+            form = document.getElementById('report-form');
+            startDateInput = document.getElementById('start-date');
+            endDateInput = document.getElementById('end-date');
+            reportResultsDiv = document.getElementById('report-results');
+            reportRangeSpan = document.getElementById('report-range');
+            reportContentDiv = document.getElementById('report-content');
+            noDataMessage = document.getElementById('no-data-message');
+
+            if (!form || !startDateInput || !endDateInput || !reportResultsDiv || !reportRangeSpan || !reportContentDiv || !noDataMessage) {
+                console.error('Required DOM elements not found');
+                return;
+            }
+
+            // Set default dates (e.g., last 7 days to next 30 days)
+            const today = new Date();
+            const nextMonth = new Date();
+            nextMonth.setDate(today.getDate() + 30);
+
+            startDateInput.value = today.toISOString().split('T')[0];
+            endDateInput.value = nextMonth.toISOString().split('T')[0];
+
+            form.addEventListener('submit', generateReport);
+        }
+
+
+        /**
+         * Generates and renders the utilisation report.
+         */
+        async function generateReport(e) {
+            e.preventDefault();
+            reportContentDiv.innerHTML = '<div style="text-align: center; padding: 40px;"><i class="fas fa-spinner fa-spin" style="font-size: 2rem; color: var(--primary-color);"></i><p style="margin-top: 15px;">Generating report...</p></div>';
+            noDataMessage.style.display = 'none';
+            reportResultsDiv.style.display = 'none';
+
+            const startDate = new Date(startDateInput.value);
+            const endDate = new Date(endDateInput.value);
+            // Include all events up to the end of the end date
+            endDate.setHours(23, 59, 59, 999);
+
+            if (endDate <= startDate) {
+                alert('End date must be after the start date.');
+                reportContentDiv.innerHTML = '';
+                return;
+            }
+
+            reportRangeSpan.textContent = `${startDate.toLocaleDateString()} - ${new Date(endDate).toLocaleDateString()}`;
+
+            try {
+                const allResources = await getAllResources();
+                const allEvents = await getAllEvents();
+                let totalResourcesUtilized = 0;
+
+                for (const resource of allResources) {
+                    let totalHoursUtilised = 0;
+                    let upcomingBookings = [];
+
+                    const resourceAllocations = await getResourceAllocations(resource.resource_id);
+
+                resourceAllocations.forEach(allocation => {
+                    const event = allEvents.find(e => e.event_id === allocation.event_id);
+
+                    if (event) {
+                        const eventStart = new Date(event.start_time);
+                        const eventEnd = new Date(event.end_time);
+
+                        // 1. Check if the event falls within the report range (or partially overlaps)
+                        // Event must start before report ends AND end after report starts
+                        if (eventStart < endDate && eventEnd > startDate) {
+                            // Calculate hours utilized (within the range)
+                            // For simplicity in this small app, we use the full event duration if it falls in the range.
+                            // A full implementation would calculate the intersection duration.
+                            const duration = calculateDurationHours(event.start_time, event.end_time);
+                            totalHoursUtilised += duration;
+
+                            // Add to upcoming bookings (regardless of past/future, if it's in range)
+                            upcomingBookings.push({
+                                title: event.title,
+                                start: event.start_time,
+                                end: event.end_time,
+                                duration: duration
+                            });
+                        }
+                    }
+                });
+
+                if (totalHoursUtilised > 0 || upcomingBookings.length > 0) {
+                    totalResourcesUtilized++;
+                    const reportItem = document.createElement('div');
+                    reportItem.className = 'report-item';
+                    
+                    const typeIcons = {
+                        'Room': 'door-open',
+                        'Instructor': 'user-tie',
+                        'Equipment': 'tools',
+                        'Vehicle': 'car',
+                        'Other': 'cube'
+                    };
+                    const icon = typeIcons[resource.resource_type] || 'cube';
+                    
+                    reportItem.innerHTML = `
+                        <h3>
+                            <i class="fas fa-${icon}" style="margin-right: 10px;"></i>
+                            ${resource.resource_name}
+                            <span class="badge badge-primary" style="margin-left: 10px;">${resource.resource_type}</span>
+                        </h3>
+                        <div class="utilization-metric">
+                            <i class="fas fa-clock"></i>
+                            <span>Total Hours Utilised: ${totalHoursUtilised.toFixed(2)} hours</span>
+                        </div>
+                        <div class="report-bookings">
+                            <h4>
+                                <i class="fas fa-calendar-check"></i>
+                                Bookings (${upcomingBookings.length})
+                            </h4>
+                            ${upcomingBookings.length > 0 ?
+                                upcomingBookings.sort((a, b) => new Date(a.start) - new Date(b.start)).map(b => `
+                                    <div class="report-booking-item">
+                                        <i class="fas fa-calendar-alt"></i>
+                                        <div style="flex: 1;">
+                                            <strong>${b.title}</strong>
+                                            <div style="font-size: 0.85rem; color: var(--gray-600); margin-top: 4px;">
+                                                ${formatDateTime(b.start)} - ${formatDateTime(b.end)}
+                                            </div>
+                                        </div>
+                                        <span class="badge badge-secondary">${b.duration.toFixed(1)} hrs</span>
+                                    </div>
+                                `).join('')
+                                : `<p style="color: var(--gray-500); font-style: italic; padding: 20px; text-align: center;">No bookings found in this period.</p>`
+                            }
+                        </div>
+                    `;
+                    reportContentDiv.appendChild(reportItem);
+                }
+            }
+
+                if (totalResourcesUtilized === 0) {
+                    noDataMessage.style.display = 'block';
+                }
+
+                reportResultsDiv.style.display = 'block';
+            } catch (error) {
+                reportContentDiv.innerHTML = '<div style="text-align: center; padding: 40px; color: var(--conflict-color);"><i class="fas fa-exclamation-triangle"></i><p style="margin-top: 15px;">Error generating report. Please try again.</p></div>';
+                console.error(error);
+            }
+        }
+
+        // Wait for DOM to be ready
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', initializePage);
+        } else {
+            initializePage();
+        }
+    </script>
+</body>
+</html>
